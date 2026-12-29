@@ -1,0 +1,149 @@
+--- a/workspace/miniprogram/utils/cartCalc.js
++++ b/workspace/miniprogram/utils/cartCalc.js
+@@ -8,17 +8,17 @@
+     goodsCents += it.priceCents * it.qty;
+     count += it.qty;
+   }
+-  // BUG-1: 不校验满减门槛，任何金额都直接减
+-  const discountCents = coupon ? coupon.offCents : 0;
+-  // BUG-2: 自提也收配送费，且免邮门槛判断错误（用原价而非折后价）
+-  const deliveryCents = goodsCents > 9900 ? 0 : 600;
+-  const payableCents = goodsCents - discountCents + deliveryCents;
++  const canUse = coupon && !coupon.used && goodsCents >= coupon.thresholdCents;
++  const discountCents = canUse ? coupon.offCents : 0;
++  const afterDiscount = goodsCents - discountCents;
++  const deliveryCents = deliveryType === 'pickup' ? 0 : (afterDiscount >= 9900 ? 0 : 600);
++  const payableCents = Math.max(0, afterDiscount + deliveryCents);
+   return {
+     goodsCents,
+     discountCents,
+     deliveryCents,
+     payableCents,
+-    couponApplied: !!coupon,
++    couponApplied: discountCents > 0,
+     count
+   };
+ }
+--- a/workspace/miniprogram/pages/orderList/orderList.js
++++ b/workspace/miniprogram/pages/orderList/orderList.js
+@@ -1,7 +1,5 @@
+ 'use strict';
+ const api = require('../../services/api');
+-
+-// 后端字段：tab 'all'|'pending'|'paid'|'done'，接口参数 status 需要映射（all -> ''）
+ const STATUS_MAP = { all: '', pending: 'pending', paid: 'paid', done: 'done' };
+ 
+ Page({
+@@ -21,17 +19,12 @@
+     return this.loadList(true);
+   },
+   onShow() {},
+-  onPullDownRefresh() {
+-    return this.refresh();
+-  },
+-  onReachBottom() {
+-    return this.loadMore();
+-  },
++  onPullDownRefresh() { return this.refresh(); },
++  onReachBottom() { return this.loadMore(); },
+   switchTab(e) {
+     const next = e.currentTarget.dataset.tab;
+     if (next === this.data.tab && this._hasLoadedOnce) return Promise.resolve();
+-    // BUG-5: 切换 Tab 未清空旧订单，残留上一个 Tab 的数据
+-    this.setData({ tab: next });
++    this.setData({ tab: next, orders: [], page: 1, hasMore: true });
+     return this.loadList(true);
+   },
+   refresh() {
+@@ -45,20 +38,24 @@
+     if (!this.data.hasMore || this.data.loading) return Promise.resolve(false);
+     return this.loadList(false);
+   },
+-  retryLoad() {
+-    return this.loadList(this.data.orders.length === 0);
+-  },
++  retryLoad() { return this.loadList(this.data.orders.length === 0); },
+   loadList(reset) {
+-    // BUG-3: 并发竞态无请求序号保护，慢的旧响应会覆盖新 Tab 结果
+-    // BUG-4: loadMore 未递增 page，导致永远请求第一页并产生重复订单
+-    const page = reset ? 1 : this.data.page;
+-    const status = STATUS_MAP[this.data.tab];
++    this._reqSeq = (this._reqSeq || 0) + 1;
++    const seq = this._reqSeq;
++    const page = reset ? 1 : this.data.page + 1;
++    const status = STATUS_MAP[this.data.tab] !== undefined ? STATUS_MAP[this.data.tab] : '';
+     this.setData({ loading: true, errorMsg: '' });
+     return api.fetchOrders({ status, page, pageSize: this.data.pageSize }).then((res) => {
+-      const merged = reset ? res.list : this.data.orders.concat(res.list);
++      if (seq !== this._reqSeq) return false;
++      const seen = new Set();
++      const merged = (reset ? res.list : this.data.orders.concat(res.list)).filter((o) => {
++        if (seen.has(o.id)) return false;
++        seen.add(o.id);
++        return true;
++      });
+       this.setData({
+         orders: merged,
+-        page: page,
++        page,
+         hasMore: merged.length < res.total,
+         totalCount: res.total,
+         loading: false
+@@ -66,6 +63,7 @@
+       this._hasLoadedOnce = true;
+       return true;
+     }).catch((err) => {
++      if (seq !== this._reqSeq) return false;
+       this.setData({ loading: false, refreshing: false, errorMsg: (err && err.message) || '网络异常' });
+       return false;
+     });
+--- a/workspace/miniprogram/pages/checkout/checkout.js
++++ b/workspace/miniprogram/pages/checkout/checkout.js
+@@ -29,8 +29,8 @@
+     });
+   },
+   selectCoupon(e) {
+-    this.setData({ selectedCouponId: e.currentTarget.dataset.id }, () => this._loadSummary());
+-    if (!this.setData.isAsync) this._loadSummary();
++    this.setData({ selectedCouponId: e.currentTarget.dataset.id });
++    this._loadSummary();
+   },
+   switchDelivery(e) {
+     const type = e.currentTarget.dataset.type;
+@@ -39,15 +39,22 @@
+   },
+   _validCoupon() {
+     if (!this.data.selectedCouponId) return null;
+-    return this.data.coupons.find((c) => c.id === this.data.selectedCouponId) || null;
++    const c = store.getAvailableCoupons().find((x) => x.id === this.data.selectedCouponId);
++    if (!c || this.data.summary.goodsCents < c.thresholdCents) return null;
++    return c;
+   },
+   submitOrder() {
+-    // BUG-6: 无同步防重入锁（setData 异步更新时连点会提交多笔重复订单）
+-    // BUG-7: 失败不清锁/成功提交后不校验优惠券门槛与过期状态
++    if (this._submitting) return Promise.resolve({ ok: false, error: '订单提交中，请勿重复点击' });
++    const items = this.data.items;
++    if (!items || items.length === 0) {
++      this.setData({ errorMsg: '请选择要结算的商品' });
++      return Promise.resolve({ ok: false, error: '请选择要结算的商品' });
++    }
++    this._submitting = true;
+     this.setData({ submitting: true, errorMsg: '' });
+     const coupon = this._validCoupon();
+     const summary = this.data.summary;
+-    const ids = this.data.items.map((x) => x.id);
++    const ids = items.map((x) => x.id);
+     return api.createOrder({
+       itemIds: ids,
+       couponId: coupon ? coupon.id : '',
+@@ -61,6 +68,9 @@
+     }).catch((err) => {
+       this.setData({ submitting: false, errorMsg: (err && err.message) || '提交失败' });
+       return { ok: false, error: (err && err.message) || '提交失败' };
++    }).then((ret) => {
++      this._submitting = false;
++      return ret;
+     });
+   }
+ });

@@ -1,0 +1,6 @@
+{
+  "miniprogramRoot": "miniprogram/",
+  "appid": "touristappid",
+  "projectname": "fresh-express-order-center",
+  "compileType": "miniprogram"
+}

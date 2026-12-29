@@ -1,0 +1,104 @@
+Clean Verification Log - ClawHunt #19278 - 2026-12-29T12:53:14.285889
+
+$ ['node', 'verifier/run_all.js']
+[exit code: 1]
+FAIL T01 满减门槛与折扣金额计算（不足门槛不减） -> 未达门槛不应优惠
+
+1000 !== 0
+
+FAIL T02 自提免配送费 & 折后满99免邮 -> 自提不应收配送费
+
+600 !== 0
+
+PASS T03 已使用优惠券不在可用列表，提交用券后核销
+PASS T04 提交成功后状态同步且优惠券不可二次使用
+FAIL T05 订单列表分页累加、无重复且 page 递增 -> Expected values to be strictly equal:
+
+1 !== 3
+
+FAIL T06 快速切换 Tab 慢旧响应不得覆盖新 Tab（竞态） -> 旧 all 响应覆盖了新 Tab
+FAIL T07 切换 Tab 立即清空旧列表并正确映射 status 参数 -> 切换 Tab 后旧列表应立即清空
+
+3 !== 0
+
+PASS T08 下拉刷新重置分页并恢复 refreshing=false
+PASS T09 列表加载失败展示错误且不破坏旧数据，重试可恢复
+FAIL T10 结算按钮连点防重入：网络在途只提交一笔 -> 连点产生了 3 笔重复订单
+
+3 !== 1
+
+PASS T11 提交失败释放防重锁、保留购物车与优惠券可重试
+FAIL T12 空勾选购物车提交拦截 -> 空结算项禁止发 POST
+
+1 !== 0
+
+FAIL T13 结算页切换配送方式实时联动金额与跨页面订单同步 -> Expected values to be strictly equal:
+
+600 !== 0
+
+SUMMARY 5/13 passed
+
+
+$ ['git', 'apply', '--ignore-whitespace', 'solution/reference.patch']
+[exit code: 0]
+
+
+$ (clean copy + git apply reference.patch) WORKSPACE_DIR=D:\Temp\clean_ref_19278\workspace node verifier/run_all.js
+[exit code: 0]
+PASS T01 满减门槛与折扣金额计算（不足门槛不减）
+PASS T02 自提免配送费 & 折后满99免邮
+PASS T03 已使用优惠券不在可用列表，提交用券后核销
+PASS T04 提交成功后状态同步且优惠券不可二次使用
+PASS T05 订单列表分页累加、无重复且 page 递增
+PASS T06 快速切换 Tab 慢旧响应不得覆盖新 Tab（竞态）
+PASS T07 切换 Tab 立即清空旧列表并正确映射 status 参数
+PASS T08 下拉刷新重置分页并恢复 refreshing=false
+PASS T09 列表加载失败展示错误且不破坏旧数据，重试可恢复
+PASS T10 结算按钮连点防重入：网络在途只提交一笔
+PASS T11 提交失败释放防重锁、保留购物车与优惠券可重试
+PASS T12 空勾选购物车提交拦截
+PASS T13 结算页切换配送方式实时联动金额与跨页面订单同步
+SUMMARY 13/13 passed
+
+
+$ ['git', 'apply', '--ignore-whitespace', 'solution/alternative.patch']
+[exit code: 0]
+
+
+$ (clean copy + git apply alternative.patch) WORKSPACE_DIR=D:\Temp\clean_alt_19278\workspace node verifier/run_all.js
+[exit code: 0]
+PASS T01 满减门槛与折扣金额计算（不足门槛不减）
+PASS T02 自提免配送费 & 折后满99免邮
+PASS T03 已使用优惠券不在可用列表，提交用券后核销
+PASS T04 提交成功后状态同步且优惠券不可二次使用
+PASS T05 订单列表分页累加、无重复且 page 递增
+PASS T06 快速切换 Tab 慢旧响应不得覆盖新 Tab（竞态）
+PASS T07 切换 Tab 立即清空旧列表并正确映射 status 参数
+PASS T08 下拉刷新重置分页并恢复 refreshing=false
+PASS T09 列表加载失败展示错误且不破坏旧数据，重试可恢复
+PASS T10 结算按钮连点防重入：网络在途只提交一笔
+PASS T11 提交失败释放防重锁、保留购物车与优惠券可重试
+PASS T12 空勾选购物车提交拦截
+PASS T13 结算页切换配送方式实时联动金额与跨页面订单同步
+SUMMARY 13/13 passed
+
+
+$ node verifier/mutants.js
+[exit code: 0]
+MUTANT M01 去掉优惠券门槛判断: REJECTED (expected)
+MUTANT M02 自提仍收取配送费: REJECTED (expected)
+MUTANT M03 免邮按折前原价判断: REJECTED (expected)
+MUTANT M04 切换 Tab 不清空旧列表: REJECTED (expected)
+MUTANT M05 分页不递增 page: REJECTED (expected)
+MUTANT M06 移除请求序号过期守卫: REJECTED (expected)
+MUTANT M07 防重锁失效（硬编码未提交）: REJECTED (expected)
+MUTANT M08 空购物车不拦截: REJECTED (expected)
+MUTANT M09 提交成功不核销优惠券: REJECTED (expected)
+MUTANT M10 提交失败把券也核销（挪入失败分支）: REJECTED (expected)
+MUTANT M11 提交失败不释放锁: REJECTED (expected)
+MUTANT M12 提交失败也清空购物车: REJECTED (expected)
+MUTANT M13 status=all 传字面量 all 而非空串: REJECTED (expected)
+MUTANT M14 分页拉取时覆盖而非合并: REJECTED (expected)
+MUTANT M15 过滤已用券逻辑删除（返回全部券）: REJECTED (expected)
+MUTANT M16 硬编码返回成功订单号（不调用接口）: REJECTED (expected)
+MUTANTS_SUMMARY 16/16 rejected

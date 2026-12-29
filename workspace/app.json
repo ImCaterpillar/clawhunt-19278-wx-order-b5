@@ -1,0 +1,7 @@
+{
+  "pages": [
+    "miniprogram/pages/orderList/orderList",
+    "miniprogram/pages/checkout/checkout"
+  ],
+  "window": { "navigationBarTitleText": "FreshExpress 订单中心" }
+}
